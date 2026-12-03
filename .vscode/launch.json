@@ -1,0 +1,28 @@
+{
+    // Use IntelliSense to learn about possible attributes.
+    // Hover to view descriptions of existing attributes.
+    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+    "version": "0.2.0",
+    "configurations": [
+
+        {
+            "name": "Python Debugger: Current File with Arguments",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${file}",
+            "console": "integratedTerminal",
+            "args": [
+                "--input", "videos/IMG_9955.MOV",
+                //  --input", "videos/car.mp4",
+                "--output-dir", "outputs/hometest",
+                "--max-frames", "60",
+                "--width","960",
+                "--focal-length", "2000",
+                //"--focal-length", "450",
+                "--no-display",
+                "--validate",
+                "--save-matches-images"
+            ]
+        }
+    ]
+}
