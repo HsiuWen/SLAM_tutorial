@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-
+import viser
 import cv2
 import numpy as np
 
@@ -38,6 +38,53 @@ class Map:
             camera_to_world = np.linalg.inv(frame.pose)
             centers.append(camera_to_world[:3, 3])
         return np.asarray(centers, dtype=np.float64)
+
+    def add_to_viser(self, server: viser.ViserServer) -> None:
+        """Add this map's points, trajectory, and camera poses to a Viser scene."""
+
+        points = (
+            np.asarray(self.points, dtype=np.float64).reshape(-1, 3)
+            if self.points
+            else np.empty((0, 3), dtype=np.float64)
+        )
+        centers = self.camera_centers()
+        if not len(points) and not len(centers):
+            raise ValueError("Cannot visualize an empty map")
+
+        server.scene.set_up_direction("-y")
+        if len(points):
+            server.scene.add_point_cloud(
+                name="/map/points",
+                points=points,
+                colors=(180, 180, 180),
+                point_size=0.02,
+                point_shape="circle",
+            )
+        if len(centers) > 1:
+            segments = np.stack((centers[:-1], centers[1:]), axis=1)
+            server.scene.add_line_segments(
+                name="/trajectory",
+                points=segments,
+                colors=(40, 160, 255),
+                thickness=0.015,
+            )
+
+        for frame in self.frames:
+            camera_to_world = np.linalg.inv(frame.pose)
+            height, width = frame.image.shape[:2]
+            fov = 2.0 * np.arctan2(height, 2.0 * frame.intrinsics[1, 1])
+            wxyz = viser.transforms.SO3.from_matrix(
+                camera_to_world[:3, :3]
+            ).wxyz
+            server.scene.add_camera_frustum(
+                name=f"/cameras/{frame.frame_id:06d}",
+                fov=float(fov),
+                aspect=width / height,
+                scale=0.15,
+                color=(255, 170, 40),
+                wxyz=wxyz,
+                position=camera_to_world[:3, 3],
+            )
 
     def render_top_down(self, size: int = 800) -> np.ndarray:
         """Render X/Z camera motion and map points into a square BGR canvas."""

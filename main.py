@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 from pathlib import Path
+import time
+import viser
 
 import cv2
 import numpy as np
@@ -12,11 +14,8 @@ import numpy as np
 from display import Display
 from extractor import Frame, MatchResult, denormalize_point, match_frames
 from pointmap import Map
-
-
 PROJECT_DIR = Path(__file__).resolve().parent
 DEFAULT_VIDEO = PROJECT_DIR / "videos" / "car.mp4"
-
 
 @dataclass(frozen=True)
 class RunSummary:
@@ -134,6 +133,7 @@ def run(
     show_windows: bool,
     validate: bool,
     save_matches_images: bool,
+    viser_server: viser.ViserServer | None = None,
 ) -> RunSummary:
     """Run the visual-odometry front end and save its reproducible outputs."""
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -142,7 +142,7 @@ def run(
         raise FileNotFoundError(f"Unable to open input video: {video_path}")
 
     map_state = Map()
-    display = Display(960, 540) if show_windows else None
+    display = None if show_windows else None
     frames_processed = 0
     pose_updates = 0
     last_annotated = None
@@ -156,6 +156,11 @@ def run(
         scale = output_width / source_frame.shape[1]
         output_height = max(1, round(source_frame.shape[0] * scale))
         image = cv2.resize(source_frame, (output_width, output_height))
+        
+        if show_windows and display == None:
+            sqaure_size = min(image.shape[0], image.shape[1])
+            display = Display(sqaure_size+image.shape[1], image.shape[0])
+        
         if intrinsics is None:
             intrinsics = camera_matrix(output_width, output_height, scale*focal_length)
 
@@ -197,7 +202,10 @@ def run(
                 raise OSError(f"Unable to write match image: {match_image_path}")
             
         if display is not None:
-            key = display.show(last_annotated, delay_milliseconds=1)
+            frame_h, frame_w = last_annotated.shape[:2]
+            trajectory = map_state.render_top_down(size = min(frame_h, frame_w))
+            combined = cv2.hconcat((last_annotated, trajectory))
+            key = display.show(combined, delay_milliseconds=1)
             if key in (27, ord("q")):
                 break
 
@@ -229,6 +237,9 @@ def run(
         if point_cloud_path.stat().st_size == 0:
             raise RuntimeError("Saved PLY point cloud is empty")
 
+    if viser_server is not None:
+        map_state.add_to_viser(viser_server)
+
     return RunSummary(
         frames_processed,
         pose_updates,
@@ -253,6 +264,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--no-display", action="store_true")
     parser.add_argument("--validate", action="store_true")
     parser.add_argument("--save-matches-images", action="store_true")
+    parser.add_argument(
+        "--viser",
+        action="store_true",
+        help="show the reconstructed map and camera trajectory in Viser",
+    )
+    parser.add_argument("--viser-port", type=int, default=8080)
     return parser.parse_args()
 
 
@@ -260,6 +277,7 @@ def main() -> int:
     """Run the tutorial application and provide clear command-line errors."""
 
     args = parse_args()
+    viser_server = None
     try:
         if args.max_frames < 0:
             raise ValueError("max-frames cannot be negative")
@@ -267,6 +285,15 @@ def main() -> int:
             raise ValueError("width must be at least 64 pixels")
         if args.focal_length <= 0:
             raise ValueError("focal-length must be positive")
+        if not 1 <= args.viser_port <= 65535:
+            raise ValueError("viser-port must be between 1 and 65535")
+
+        if args.viser:
+            viser_server = viser.ViserServer(
+                host="127.0.0.1",
+                port=args.viser_port,
+                label="Monocular SLAM",
+            )
 
         summary = run(
             video_path=args.input.resolve(),
@@ -277,6 +304,7 @@ def main() -> int:
             show_windows=not args.no_display,
             validate=args.validate,
             save_matches_images=args.save_matches_images,
+            viser_server=viser_server,
         )
         print(f"OpenCV version: {cv2.__version__}")
         print(f"Frames processed: {summary.frames_processed}")
@@ -285,12 +313,22 @@ def main() -> int:
         print(f"Trajectory image: {summary.trajectory_path}")
         print(f"Feature tracks: {summary.frame_path}")
         print(f"Point cloud: {summary.point_cloud_path}")
+        if viser_server is not None:
+            print(f"Viser viewer: http://127.0.0.1:{args.viser_port}")
+            try:
+                while True:
+                    time.sleep(1)
+            except KeyboardInterrupt:
+                pass
         if args.validate:
             print("VALIDATION PASSED: poses, map points, and outputs")
         return 0
     except (FileNotFoundError, OSError, RuntimeError, ValueError) as error:
         print(f"ERROR: {error}")
         return 1
+    finally:
+        if viser_server is not None:
+            viser_server.stop()
 
 
 if __name__ == "__main__":
