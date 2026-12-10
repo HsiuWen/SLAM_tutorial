@@ -207,7 +207,8 @@ def extract_keyframes(
     video_path,
     output_dir="selected_frames",
     min_displacement=3.0,
-    max_displacement=30.0
+    max_displacement=30.0,
+    video_output=None
 ):
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -227,10 +228,10 @@ def extract_keyframes(
 
     while True:
         ret, frame = cap.read()
-
+        
         if not ret:
             break
-
+        width, height = frame.shape[1], frame.shape[0]
         gray = cv2.cvtColor(
             frame, cv2.COLOR_BGR2GRAY
         )
@@ -265,6 +266,19 @@ def extract_keyframes(
     print("Total frames:", frame_index)
     print("Selected keyframes:", len(selected_indices))
 
+    if video_output is not None:
+        # Create a video from the selected frames
+        fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+        out = cv2.VideoWriter(str(video_output), fourcc, 10.0, (width, height))
+
+        for idx in selected_indices:
+            frame_path = output_dir / f"frame_{idx:06d}.png"
+            frame = cv2.imread(str(frame_path))
+            out.write(frame)
+
+        out.release()
+        print(f"Selected frames video saved to: {video_output}")
+
     return selected_indices
 
 
@@ -273,5 +287,6 @@ selected = extract_keyframes(
     video_path="videos/IMG_9981.MOV",
     output_dir="keyframes",
     min_displacement=3.0,
-    max_displacement=30.0
+    max_displacement=30.0,
+    video_output="videos/IMG_9981_selected.mp4",
 )
